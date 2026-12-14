@@ -1,0 +1,22 @@
+- name: Preparar ficha de release local
+  hosts: laboratorio
+  gather_facts: false
+  vars:
+    release: v1
+    destino: "{{ playbook_dir }}/salida"
+  tasks:
+    - name: Consultar directorio previo
+      ansible.builtin.stat:
+        path: "{{ destino }}"
+      register: salida_previa
+    - name: Crear directorio dedicado
+      ansible.builtin.file:
+        path: "{{ destino }}"
+        state: directory
+        mode: "0750"
+    - name: Escribir ficha sin secretos
+      when: not ansible_check_mode or salida_previa.stat.exists
+      ansible.builtin.copy:
+        dest: "{{ destino }}/release.txt"
+        content: "CotizaSur release={{ release }} ambiente=preproduccion-local\n"
+        mode: "0640"

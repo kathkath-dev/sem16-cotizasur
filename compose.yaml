@@ -1,0 +1,39 @@
+services:
+  db:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_DB: cotizasur
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_admin
+    secrets: [db_admin, db_app]
+    volumes:
+      - datos:/var/lib/postgresql/data
+      - ./db/01-init.sh:/docker-entrypoint-initdb.d/01-init.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d cotizasur"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  web:
+    image: ${APP_IMAGE:-sem16-cotizasur:v1}
+    environment:
+      DB_HOST: db
+      DB_PASSWORD_FILE: /run/secrets/db_app
+      PRICING_MODE: ${PRICING_MODE:-normal}
+    secrets: [db_app]
+    ports: ["127.0.0.1:18016:8080"]
+    depends_on:
+      db: {condition: service_healthy}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/ready')"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+secrets:
+  db_admin: {file: ./secrets/db_admin.txt}
+  db_app: {file: ./secrets/db_app.txt}
+volumes:
+  datos: {}

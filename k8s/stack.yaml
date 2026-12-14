@@ -1,0 +1,200 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: sem16-cotizasur
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: init-db
+  namespace: sem16-cotizasur
+data:
+  01-init.sh: "#!/bin/sh\nset -eu\npsql -v ON_ERROR_STOP=1 --username \"$POSTGRES_USER\"\
+    \ --dbname \"$POSTGRES_DB\" \\\n  -v app_password=\"$(cat /run/secrets/db_app)\"\
+    \ <<'SQL'\nCREATE ROLE cotiza LOGIN PASSWORD :'app_password';\nCREATE TABLE cotizaciones\
+    \ (\n id BIGSERIAL PRIMARY KEY,\n cantidad INTEGER NOT NULL CHECK (cantidad BETWEEN\
+    \ 1 AND 100),\n precio NUMERIC NOT NULL CHECK (precio BETWEEN 0 AND 10000),\n\
+    \ total NUMERIC(14,2) NOT NULL,\n creado_en TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP\n\
+    );\nINSERT INTO cotizaciones(cantidad,precio,total) VALUES (2,10,20),(1,1.005,1.01),(3,0.1,0.3);\n\
+    GRANT CONNECT ON DATABASE cotizasur TO cotiza;\nGRANT USAGE ON SCHEMA public TO\
+    \ cotiza;\nGRANT SELECT,INSERT ON cotizaciones TO cotiza;\nGRANT USAGE,SELECT\
+    \ ON SEQUENCE cotizaciones_id_seq TO cotiza;\nSQL\n"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: datos
+  namespace: sem16-cotizasur
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: db
+  namespace: sem16-cotizasur
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: db
+  template:
+    metadata:
+      labels:
+        app: db
+    spec:
+      containers:
+      - name: db
+        image: postgres:17-bookworm
+        env:
+        - name: POSTGRES_DB
+          value: cotizasur
+        - name: POSTGRES_USER
+          value: postgres
+        - name: POSTGRES_PASSWORD_FILE
+          value: /run/secrets/db_admin
+        - name: PGDATA
+          value: /var/lib/postgresql/data/pgdata
+        ports:
+        - containerPort: 5432
+        volumeMounts:
+        - name: datos
+          mountPath: /var/lib/postgresql/data
+        - name: init
+          mountPath: /docker-entrypoint-initdb.d
+        - name: claves
+          mountPath: /run/secrets
+          readOnly: true
+        readinessProbe:
+          exec:
+            command:
+            - pg_isready
+            - -U
+            - postgres
+            - -d
+            - cotizasur
+          periodSeconds: 3
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+      volumes:
+      - name: datos
+        persistentVolumeClaim:
+          claimName: datos
+      - name: init
+        configMap:
+          name: init-db
+          defaultMode: 292
+      - name: claves
+        secret:
+          secretName: db-claves
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: db
+  namespace: sem16-cotizasur
+spec:
+  selector:
+    app: db
+  ports:
+  - port: 5432
+    targetPort: 5432
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: sem16-cotizasur
+spec:
+  replicas: 3
+  revisionHistoryLimit: 6
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: web
+        image: sem16-cotizasur:v1
+        imagePullPolicy: IfNotPresent
+        env:
+        - name: DB_HOST
+          value: db
+        - name: DB_PASSWORD_FILE
+          value: /run/secrets/db_app
+        - name: PRICING_MODE
+          value: normal
+        ports:
+        - containerPort: 8080
+        volumeMounts:
+        - name: claves
+          mountPath: /run/secrets
+          readOnly: true
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8080
+          periodSeconds: 3
+          timeoutSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          periodSeconds: 10
+        resources:
+          requests:
+            cpu: 50m
+            memory: 48Mi
+          limits:
+            cpu: 250m
+            memory: 128Mi
+      volumes:
+      - name: claves
+        secret:
+          secretName: db-claves
+          items:
+          - key: db_app
+            path: db_app
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: sem16-cotizasur
+spec:
+  selector:
+    app: web
+  ports:
+  - port: 8080
+    targetPort: 8080

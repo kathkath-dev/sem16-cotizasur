@@ -1,0 +1,27 @@
+name: Evaluacion integradora CotizaSur
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Unitarias y preparacion
+        run: |
+          python3 -m unittest -v
+          python3 preparar.py
+      - name: Construir
+        run: docker build --build-arg RELEASE_VERSION=v1 -t sem16-cotizasur:v1 .
+      - name: Integrar API y PostgreSQL
+        run: |
+          docker compose -p sem16-ci up -d
+          python3 checks.py
+      - name: Registros y limpieza del entorno efimero CI
+        if: always()
+        run: |
+          docker compose -p sem16-ci logs --timestamps
+          docker compose -p sem16-ci down -v
