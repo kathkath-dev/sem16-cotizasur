@@ -24,7 +24,7 @@ if args.verify_id is not None:
     print(json.dumps({'persistencia_id':args.verify_id,'cumple':ok}))
     raise SystemExit(0 if ok else 1)
 cases=[('/',None,200,None),('/health',None,200,None),('/ready',None,200,None),
- ('/cotizaciones',{'cantidad':3,'precio':'10'},201,'31.00'),
+ ('/cotizaciones',{'cantidad':3,'precio':'10'},201,'30.00'),
  ('/cotizaciones',{'cantidad':3,'precio':'0.10'},201,'0.30'),
  ('/cotizaciones',{'cantidad':1,'precio':'1.005'},201,'1.01'),
  ('/cotizaciones',{'cantidad':0,'precio':'10'},400,None),
