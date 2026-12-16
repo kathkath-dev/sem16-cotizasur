@@ -49,6 +49,7 @@ spec:
       labels:
         app: db
     spec:
+      automountServiceAccountToken: false
       containers:
       - name: db
         image: postgres:17-bookworm
@@ -132,6 +133,7 @@ spec:
       labels:
         app: web
     spec:
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
